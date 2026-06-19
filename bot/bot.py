@@ -100,7 +100,7 @@ class WelcomeBot(BaseBot):
             if target in self.custom_welcomes:
                 del self.custom_welcomes[target]
                 save_welcomes(self.custom_welcomes)
-                await self._reply(conversation_id, f"✅ تم حذف الترحيب الخاص بـ @{target}")
+                await self._reply(conversation_id, "تم ✅")
             else:
                 await self._reply(conversation_id, f"❌ لا يوجد ترحيب خاص لـ @{target}")
             return
@@ -116,10 +116,7 @@ class WelcomeBot(BaseBot):
 
             self.custom_welcomes[target_username] = welcome_text
             save_welcomes(self.custom_welcomes)
-            await self._reply(
-                conversation_id,
-                f"✅ تم تعيين رسالة ترحيب خاصة لـ @{target_username}:\n«{welcome_text}»"
-            )
+            await self._reply(conversation_id, "تم ✅")
             return
 
         await self._reply(conversation_id, HELP_MESSAGE)
