@@ -5,7 +5,7 @@ import logging
 from pathlib import Path
 from highrise import BaseBot
 from highrise.__main__ import main, BotDefinition
-from highrise.models import User
+from highrise.models import User, Position, AnchorPosition
 
 logging.basicConfig(
     level=logging.INFO,
@@ -44,10 +44,30 @@ class WelcomeBot(BaseBot):
         super().__init__()
         self.custom_welcomes: dict = load_welcomes()
         self.bot_user_id: str | None = None
+        self.door_position: Position | None = None
 
     async def on_start(self, session_metadata) -> None:
         self.bot_user_id = session_metadata.user_id
         logger.info(f"البوت اتصل بنجاح! معرف البوت: {self.bot_user_id}")
+
+        await asyncio.sleep(1)
+        await self._save_door_position()
+
+    async def _save_door_position(self) -> None:
+        try:
+            response = await self.highrise.get_room_users()
+            if not hasattr(response, "content"):
+                return
+            for user, position in response.content:
+                if user.id == self.bot_user_id:
+                    if isinstance(position, Position):
+                        self.door_position = position
+                        logger.info(
+                            f"تم حفظ موقع الباب: x={position.x} y={position.y} z={position.z}"
+                        )
+                    break
+        except Exception as e:
+            logger.error(f"خطأ في حفظ موقع الباب: {e}")
 
     async def on_user_join(self, user: User, position) -> None:
         if user.id == self.bot_user_id:
@@ -61,6 +81,26 @@ class WelcomeBot(BaseBot):
             logger.info(f"تم الترحيب بـ {user.username}")
         except Exception as e:
             logger.error(f"خطأ في إرسال الترحيب: {e}")
+
+    async def on_user_move(self, user: User, destination) -> None:
+        if user.id != self.bot_user_id:
+            return
+        if self.door_position is None:
+            return
+
+        if isinstance(destination, Position):
+            if (
+                round(destination.x, 1) == round(self.door_position.x, 1)
+                and round(destination.z, 1) == round(self.door_position.z, 1)
+            ):
+                return
+
+        logger.info("تم اكتشاف حركة البوت، جاري العودة للباب...")
+        try:
+            await asyncio.sleep(0.3)
+            await self.highrise.teleport(self.bot_user_id, self.door_position)
+        except Exception as e:
+            logger.error(f"خطأ في إعادة البوت للباب: {e}")
 
     async def on_message(
         self,
@@ -93,6 +133,16 @@ class WelcomeBot(BaseBot):
                     lines.append(f"• {uname}: {msg}")
                 reply = "\n".join(lines)
             await self._reply(conversation_id, reply)
+            return
+
+        if message == "موقع":
+            if self.door_position:
+                await self._reply(
+                    conversation_id,
+                    f"📍 موقع الباب الحالي:\nx={self.door_position.x} | y={self.door_position.y} | z={self.door_position.z}"
+                )
+            else:
+                await self._reply(conversation_id, "❌ لم يتم تحديد موقع الباب بعد.")
             return
 
         if message.startswith("حذف:"):
