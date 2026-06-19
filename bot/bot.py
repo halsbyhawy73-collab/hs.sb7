@@ -45,12 +45,15 @@ class WelcomeBot(BaseBot):
         self.custom_welcomes: dict = load_welcomes()
         self.bot_user_id: str | None = None
         self.door_position: Position | None = None
+        self._teleporting: bool = False
+        self._last_teleport: float = 0.0
 
     async def on_start(self, session_metadata) -> None:
         self.bot_user_id = session_metadata.user_id
+        self._teleporting = False
         logger.info(f"البوت اتصل بنجاح! معرف البوت: {self.bot_user_id}")
 
-        await asyncio.sleep(1)
+        await asyncio.sleep(2)
         await self._save_door_position()
 
     async def _save_door_position(self) -> None:
@@ -87,20 +90,31 @@ class WelcomeBot(BaseBot):
             return
         if self.door_position is None:
             return
+        if self._teleporting:
+            return
+
+        import time
+        now = time.monotonic()
+        if now - self._last_teleport < 3.0:
+            return
 
         if isinstance(destination, Position):
-            if (
-                round(destination.x, 1) == round(self.door_position.x, 1)
-                and round(destination.z, 1) == round(self.door_position.z, 1)
-            ):
+            dx = abs(destination.x - self.door_position.x)
+            dz = abs(destination.z - self.door_position.z)
+            if dx < 0.5 and dz < 0.5:
                 return
 
         logger.info("تم اكتشاف حركة البوت، جاري العودة للباب...")
+        self._teleporting = True
+        self._last_teleport = now
         try:
-            await asyncio.sleep(0.3)
+            await asyncio.sleep(0.5)
             await self.highrise.teleport(self.bot_user_id, self.door_position)
         except Exception as e:
             logger.error(f"خطأ في إعادة البوت للباب: {e}")
+        finally:
+            await asyncio.sleep(1.0)
+            self._teleporting = False
 
     async def on_message(
         self,
