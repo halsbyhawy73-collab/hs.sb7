@@ -18,3 +18,8 @@ expertMode = true
 [postMerge]
 path = "scripts/post-merge.sh"
 timeoutMs = 20000
+
+[userenv]
+
+[userenv.shared]
+HIGHRISE_ROOM_ID = "69f4a6fa0ff69986e72c33ec"
