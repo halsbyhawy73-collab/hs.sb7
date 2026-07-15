@@ -160,15 +160,35 @@ class WelcomeBot(BaseBot):
         is_new_conversation: bool,
     ) -> None:
         try:
+            logger.info(f"رسالة واردة من user_id={user_id}")
+            await asyncio.sleep(0.5)
+
             response = await self.highrise.get_messages(conversation_id)
-            if isinstance(response, Exception) or not hasattr(response, "messages") or not response.messages:
+            if isinstance(response, Exception):
+                logger.error(f"get_messages أرجع خطأ: {response}")
                 return
-            last_msg = response.messages[0]
-            if not hasattr(last_msg, "content"):
+            if not hasattr(response, "messages") or not response.messages:
+                logger.warning("get_messages: لا توجد رسائل")
                 return
-            await self._handle_command(conversation_id, last_msg.content.strip())
+
+            logger.info(f"عدد الرسائل المسترجعة: {len(response.messages)}")
+
+            content = None
+            for msg in response.messages:
+                logger.info(f"  رسالة: sender={msg.sender_id} | content={msg.content!r}")
+                if msg.sender_id == user_id:
+                    content = msg.content.strip()
+                    break
+
+            if content is None:
+                logger.warning(f"لم يتم العثور على رسالة من {user_id}")
+                return
+
+            logger.info(f"تنفيذ الأمر: {content!r}")
+            await self._handle_command(conversation_id, content)
+
         except Exception as e:
-            logger.error(f"خطأ في معالجة الرسالة: {e}")
+            logger.error(f"خطأ في معالجة الرسالة: {e}", exc_info=True)
 
     async def _handle_command(self, conversation_id: str, message: str) -> None:
 
