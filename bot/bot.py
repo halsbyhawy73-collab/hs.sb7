@@ -268,6 +268,23 @@ class RoomBot(BaseBot):
                 logger.error(f"خطأ في وديني: {e}")
             return
 
+        # ── طرد [اسم] (أدمن فقط) ──────────────────────────────
+        if msg.startswith("طرد "):
+            if not await self._is_admin(user.id):
+                return
+            target_name = msg[4:].strip().lower()
+            target_id = self.username_to_id.get(target_name)
+            if not target_id:
+                await self.highrise.chat(f"@{user.username} اللاعب '{target_name}' غير موجود في الغرفة.")
+                return
+            try:
+                await self.highrise.moderate_room(target_id, "kick")
+                await self.highrise.chat(f"تم طرد @{target_name} من الغرفة. 🚪")
+                logger.info(f"{user.username} طرد {target_name}")
+            except Exception as e:
+                logger.error(f"خطأ في طرد: {e}")
+            return
+
         # ── أوامر مخصصة ───────────────────────────────────────
         if msg.lower() in self.chat_cmds:
             reply = self.chat_cmds[msg.lower()]
