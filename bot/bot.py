@@ -285,6 +285,20 @@ class RoomBot(BaseBot):
                 logger.error(f"خطأ في طرد: {e}")
             return
 
+        # ── موقعي (أي شخص) — يُرسل إحداثيات المستخدم همساً ────
+        if msg == "موقعي":
+            pos = self.user_positions.get(user.id)
+            if pos:
+                try:
+                    await self.highrise.send_whisper(
+                        user.id,
+                        f"📍 موقعك: x={round(pos.x,2)} y={round(pos.y,2)} z={round(pos.z,2)}"
+                    )
+                    logger.info(f"أرسل موقع {user.username}: x={pos.x} y={pos.y} z={pos.z}")
+                except Exception as e:
+                    logger.error(f"خطأ في موقعي: {e}")
+            return
+
         # ── أوامر مخصصة ───────────────────────────────────────
         if msg.lower() in self.chat_cmds:
             reply = self.chat_cmds[msg.lower()]
