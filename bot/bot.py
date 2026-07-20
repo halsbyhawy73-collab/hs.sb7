@@ -97,7 +97,6 @@ class RoomBot(BaseBot):
         self.user_positions: dict[str, Position] = {}
         self.username_to_id: dict[str, str] = {}
         self.id_to_username: dict[str, str] = {}
-        self.seen_users: set[str] = set()   # من دخل الغرفة هذه الجلسة سابقاً
 
         # بيانات محفوظة
         self.welcomes: dict      = _load_json(WELCOMES_FILE, {})
@@ -134,7 +133,6 @@ class RoomBot(BaseBot):
                     self.user_positions[user.id] = pos
                 self.username_to_id[user.username.lower()] = user.id
                 self.id_to_username[user.id] = user.username
-                self.seen_users.add(user.id)
         except Exception as e:
             logger.error(f"خطأ في جلب المستخدمين: {e}")
 
@@ -169,24 +167,16 @@ class RoomBot(BaseBot):
         if user.id == self.bot_user_id:
             return
 
-        is_returning = user.id in self.seen_users
-        self.seen_users.add(user.id)
-
-        # اختيار رسالة الترحيب
+        # اختيار رسالة الترحيب — يُرحَّب بالجميع في كل دخول
         custom = self.welcomes.get(user.username.lower())
         if custom:
             welcome_text = custom
-        elif is_returning:
-            # عائد — خذ عبارة عشوائية أو رسالة العودة
-            welcome_text = random.choice(self.phrases) if self.phrases else RETURN_WELCOME
         else:
-            # جديد — خذ عبارة عشوائية أو الافتراضية
             welcome_text = random.choice(self.phrases) if self.phrases else DEFAULT_WELCOME
 
         try:
             await self.highrise.chat(f"@{user.username} {welcome_text}")
-            status = "عائد" if is_returning else "جديد"
-            logger.info(f"ترحيب ({status}) بـ {user.username}")
+            logger.info(f"ترحيب بـ {user.username}")
         except Exception as e:
             logger.error(f"خطأ في الترحيب: {e}")
 
