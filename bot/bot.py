@@ -2,6 +2,7 @@ import asyncio
 import json
 import os
 import time
+import random
 import logging
 from pathlib import Path
 from highrise import BaseBot
@@ -15,14 +16,16 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 # ── ملفات البيانات ────────────────────────────────────────────────────────────
-BOT_DIR       = Path(__file__).parent
-WELCOMES_FILE = BOT_DIR / "custom_welcomes.json"
-POSITION_FILE = BOT_DIR / "bot_position.json"
-CONFIG_FILE   = BOT_DIR / "bot_config.json"
-COMMANDS_FILE = BOT_DIR / "chat_commands.json"
+BOT_DIR         = Path(__file__).parent
+WELCOMES_FILE   = BOT_DIR / "custom_welcomes.json"
+POSITION_FILE   = BOT_DIR / "bot_position.json"
+CONFIG_FILE     = BOT_DIR / "bot_config.json"
+COMMANDS_FILE   = BOT_DIR / "chat_commands.json"
+PHRASES_FILE    = BOT_DIR / "welcome_phrases.json"
 
 NUDGE_STEP = 0.5
 DEFAULT_WELCOME = "أهلاً وسهلاً بك في الغرفة! 🎉✨"
+RETURN_WELCOME  = "أهلاً بعودتك! 🌟"   # يُستخدم إذا لم توجد عبارات عشوائية
 
 # ── مساعدات الحفظ والتحميل ────────────────────────────────────────────────────
 
@@ -64,18 +67,19 @@ HELP_DM = """📋 أوامر الخاص (للمالك فقط):
 • طابق3: x y z — تعيين موقع الطابق الثالث
 ━━━━━━━━━━━━━━━━━━━━
 👋 الترحيب:
-• اسم: نص — تعيين ترحيب خاص
+• اسم: نص — تعيين ترحيب خاص لشخص
 • حذف: اسم — حذف ترحيب خاص
-• قائمة — عرض الترحيبات
+• قائمة — عرض الترحيبات الخاصة
+━━━━━━━━━━━━━━━━━━━━
+🎲 عبارات الترحيب العشوائي:
+• /اضافة نص العبارة — إضافة عبارة ترحيب عشوائية
+• /حذف عبارة رقم:N — حذف عبارة برقمها
+• /عبارات — عرض كل العبارات
 ━━━━━━━━━━━━━━━━━━━━
 ⚙️ أوامر الشات:
 • اضافة [امر] [رد] — إضافة أمر جديد للشات
 • حذف امر: [امر] — حذف أمر من الشات
 • قائمة الاوامر — عرض الأوامر المخصصة"""
-
-HELP_CHAT = """🤖 الأوامر المتاحة في الشات:
-• فوك — يرفعك للطابق الثالث
-• نزلني — يعيدك للمدخل"""
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -90,13 +94,15 @@ class RoomBot(BaseBot):
         self._last_teleport: float = 0.0
 
         # تتبع اللاعبين
-        self.user_positions: dict[str, Position] = {}   # id → Position
-        self.username_to_id: dict[str, str] = {}         # اسم_صغير → id
-        self.id_to_username: dict[str, str] = {}         # id → username
+        self.user_positions: dict[str, Position] = {}
+        self.username_to_id: dict[str, str] = {}
+        self.id_to_username: dict[str, str] = {}
+        self.seen_users: set[str] = set()   # من دخل الغرفة هذه الجلسة سابقاً
 
         # بيانات محفوظة
         self.welcomes: dict      = _load_json(WELCOMES_FILE, {})
         self.chat_cmds: dict     = _load_json(COMMANDS_FILE, {})
+        self.phrases: list       = _load_json(PHRASES_FILE, [])
         cfg                      = _load_json(CONFIG_FILE, {})
         self.owner_id: str | None = cfg.get("owner_id")
         f3 = cfg.get("floor3")
@@ -126,8 +132,9 @@ class RoomBot(BaseBot):
             for user, pos in resp.content:
                 if isinstance(pos, Position):
                     self.user_positions[user.id] = pos
-                    self.username_to_id[user.username.lower()] = user.id
-                    self.id_to_username[user.id] = user.username
+                self.username_to_id[user.username.lower()] = user.id
+                self.id_to_username[user.id] = user.username
+                self.seen_users.add(user.id)
         except Exception as e:
             logger.error(f"خطأ في جلب المستخدمين: {e}")
 
@@ -162,10 +169,24 @@ class RoomBot(BaseBot):
         if user.id == self.bot_user_id:
             return
 
-        welcome = self.welcomes.get(user.username.lower(), DEFAULT_WELCOME)
+        is_returning = user.id in self.seen_users
+        self.seen_users.add(user.id)
+
+        # اختيار رسالة الترحيب
+        custom = self.welcomes.get(user.username.lower())
+        if custom:
+            welcome_text = custom
+        elif is_returning:
+            # عائد — خذ عبارة عشوائية أو رسالة العودة
+            welcome_text = random.choice(self.phrases) if self.phrases else RETURN_WELCOME
+        else:
+            # جديد — خذ عبارة عشوائية أو الافتراضية
+            welcome_text = random.choice(self.phrases) if self.phrases else DEFAULT_WELCOME
+
         try:
-            await self.highrise.chat(f"@{user.username} {welcome}")
-            logger.info(f"ترحيب بـ {user.username}")
+            await self.highrise.chat(f"@{user.username} {welcome_text}")
+            status = "عائد" if is_returning else "جديد"
+            logger.info(f"ترحيب ({status}) بـ {user.username}")
         except Exception as e:
             logger.error(f"خطأ في الترحيب: {e}")
 
@@ -173,6 +194,7 @@ class RoomBot(BaseBot):
         self.user_positions.pop(user.id, None)
         self.username_to_id.pop(user.username.lower(), None)
         self.id_to_username.pop(user.id, None)
+        # لا نحذف من seen_users كي نعرف أنه عاد لاحقاً
 
     async def on_user_move(self, user: User, destination) -> None:
         if isinstance(destination, Position):
@@ -228,7 +250,7 @@ class RoomBot(BaseBot):
                 logger.error(f"خطأ في نزلني: {e}")
             return
 
-        # ── جيب [اسم] (أدمن فقط) ──────────────────────────────
+        # ── جيب [اسم] (أدمن فقط) — ينقل اللاعب إلى موقع الكاتب ──
         if msg.startswith("جيب "):
             if not await self._is_admin(user.id):
                 return
@@ -243,7 +265,7 @@ class RoomBot(BaseBot):
                 return
             try:
                 await self.highrise.teleport(target_id, sender_pos)
-                logger.info(f"{user.username} جلب {target_name}")
+                logger.info(f"{user.username} جلب {target_name} إليه")
             except Exception as e:
                 logger.error(f"خطأ في جيب: {e}")
             return
@@ -283,6 +305,23 @@ class RoomBot(BaseBot):
                 logger.info(f"{user.username} طرد {target_name}")
             except Exception as e:
                 logger.error(f"خطأ في طرد: {e}")
+            return
+
+        # ── كتم [اسم] (أدمن فقط) — كتم 5 دقائق ─────────────────
+        if msg.startswith("كتم "):
+            if not await self._is_admin(user.id):
+                return
+            target_name = msg[4:].strip().lower()
+            target_id = self.username_to_id.get(target_name)
+            if not target_id:
+                await self.highrise.chat(f"@{user.username} اللاعب '{target_name}' غير موجود في الغرفة.")
+                return
+            try:
+                await self.highrise.moderate_room(target_id, "mute", 300)  # 5 دقائق
+                await self.highrise.chat(f"تم كتم @{target_name} لمدة 5 دقائق. 🔇")
+                logger.info(f"{user.username} كتم {target_name} 5 دقائق")
+            except Exception as e:
+                logger.error(f"خطأ في كتم: {e}")
             return
 
         # ── موقعي (أي شخص) — يُرسل إحداثيات المستخدم همساً ────
@@ -364,6 +403,43 @@ class RoomBot(BaseBot):
             await self._reply(cid, "⛔ هذه الأوامر للمالك فقط.\nأرسل «أنا المالك» إذا كنت صاحب البوت.")
             return
 
+        # ── إضافة عبارة ترحيب عشوائية (/اضافة) ───────────────
+        if msg.startswith("/اضافة "):
+            phrase = msg[7:].strip()
+            if phrase:
+                self.phrases.append(phrase)
+                _save_json(PHRASES_FILE, self.phrases)
+                await self._reply(cid, f"تم ✅\nتمت إضافة العبارة رقم {len(self.phrases)}:\n«{phrase}»")
+            else:
+                await self._reply(cid, "❌ مثال: /اضافة أهلاً يا أجمل الناس! 🌹")
+            return
+
+        # ── عرض عبارات الترحيب العشوائية (/عبارات) ───────────
+        if msg == "/عبارات":
+            if not self.phrases:
+                await self._reply(cid, "📭 لا توجد عبارات ترحيب عشوائية بعد.\nأضف عبارة بـ /اضافة")
+            else:
+                lines = ["📋 عبارات الترحيب العشوائية:"]
+                for i, p in enumerate(self.phrases, 1):
+                    lines.append(f"{i}. {p}")
+                await self._reply(cid, "\n".join(lines))
+            return
+
+        # ── حذف عبارة (/حذف عبارة رقم:N) ─────────────────────
+        if msg.startswith("/حذف عبارة رقم:"):
+            num_str = msg.split(":", 1)[1].strip()
+            try:
+                idx = int(num_str) - 1
+                if 0 <= idx < len(self.phrases):
+                    removed = self.phrases.pop(idx)
+                    _save_json(PHRASES_FILE, self.phrases)
+                    await self._reply(cid, f"تم ✅\nتم حذف العبارة:\n«{removed}»")
+                else:
+                    await self._reply(cid, f"❌ الرقم خارج النطاق. لديك {len(self.phrases)} عبارة.")
+            except ValueError:
+                await self._reply(cid, "❌ مثال: /حذف عبارة رقم:1")
+            return
+
         # ── موقع ──────────────────────────────────────────────
         if msg == "موقع":
             if self.fixed_position:
@@ -408,7 +484,7 @@ class RoomBot(BaseBot):
             await self._reply(cid, "❌ مثال: طابق3: 18.25 6.0 4.25")
             return
 
-        # ── الترحيب ────────────────────────────────────────────
+        # ── الترحيب الخاص ──────────────────────────────────────
         if msg == "قائمة":
             if not self.welcomes:
                 await self._reply(cid, "📭 لا توجد ترحيبات خاصة.")
@@ -459,7 +535,7 @@ class RoomBot(BaseBot):
                 await self._reply(cid, "\n".join(lines))
             return
 
-        # ── ترحيب: اسم: نص ────────────────────────────────────
+        # ── ترحيب خاص: اسم: نص ────────────────────────────────
         if ":" in msg:
             parts = msg.split(":", 1)
             uname = parts[0].strip().lower()
