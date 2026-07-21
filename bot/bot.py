@@ -240,7 +240,7 @@ class RoomBot(BaseBot):
                 logger.error(f"خطأ في نزلني: {e}")
             return
 
-        # ── جيب [اسم] (أدمن فقط) — ينقل اللاعب إلى موقع الكاتب ──
+        # ── جيب [اسم] (أدمن فقط) — ينقل اللاعب إلى جانب الكاتب ──
         if msg.startswith("جيب "):
             if not await self._is_admin(user.id):
                 return
@@ -249,12 +249,31 @@ class RoomBot(BaseBot):
             if not target_id:
                 await self.highrise.chat(f"@{user.username} اللاعب '{target_name}' غير موجود في الغرفة.")
                 return
+            # جلب موقع المرسل — من الكاش أولاً، ثم من API إن لزم
             sender_pos = self.user_positions.get(user.id)
+            if not sender_pos:
+                try:
+                    resp = await self.highrise.get_room_users()
+                    if hasattr(resp, "content"):
+                        for u, p in resp.content:
+                            if u.id == user.id and isinstance(p, Position):
+                                sender_pos = p
+                                self.user_positions[user.id] = p
+                                break
+                except Exception:
+                    pass
             if not sender_pos:
                 await self.highrise.chat(f"@{user.username} لم أتمكن من تحديد موقعك.")
                 return
             try:
-                await self.highrise.teleport(target_id, sender_pos)
+                # وضع اللاعب بجانب المرسل بفارق 1 وحدة على المحور x
+                beside_pos = Position(
+                    x=sender_pos.x + 1.0,
+                    y=sender_pos.y,
+                    z=sender_pos.z,
+                    facing=sender_pos.facing,
+                )
+                await self.highrise.teleport(target_id, beside_pos)
                 logger.info(f"{user.username} جلب {target_name} إليه")
             except Exception as e:
                 logger.error(f"خطأ في جيب: {e}")
