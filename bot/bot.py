@@ -175,6 +175,8 @@ class RoomBot(BaseBot):
             welcome_text = random.choice(self.phrases) if self.phrases else DEFAULT_WELCOME
 
         try:
+            # انتظار حتى يكمل اللاعب التحميل داخل الغرفة
+            await asyncio.sleep(3)
             await self.highrise.chat(f"@{user.username} {welcome_text}")
             logger.info(f"ترحيب بـ {user.username}")
         except Exception as e:
