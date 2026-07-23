@@ -546,15 +546,16 @@ class RoomBot(BaseBot):
                 await self._reply(cid, "\n".join(lines))
             return
 
-        # ── ترحيب خاص: اسم: نص ────────────────────────────────
+        # ── ترحيب خاص: @اسم: نص  أو  اسم: نص ───────────────────
         if ":" in msg:
             parts = msg.split(":", 1)
-            uname = parts[0].strip().lower()
-            text = parts[1].strip()
-            if uname and text:
+            uname = parts[0].strip().lstrip("@").lower()
+            text  = parts[1].strip()
+            # تأكد أن الاسم حروف/أرقام فقط (ليس رسالة نظام أو أمر مكسور)
+            if uname and text and not any(c in uname for c in "✅❌📍\n"):
                 self.welcomes[uname] = text
                 _save_json(WELCOMES_FILE, self.welcomes)
-                await self._reply(cid, "تم ✅")
+                await self._reply(cid, f"تم ✅\nسيُرحَّب بـ @{uname} بـ:\n«{text}»")
                 return
 
         await self._reply(cid, HELP_DM)
